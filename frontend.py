@@ -1,6 +1,17 @@
 import streamlit as st
-import requests
-import json
+import joblib
+import traceback
+
+# Load the model directly for Streamlit Cloud Deployment
+@st.cache_resource
+def load_model():
+    model = joblib.load('model.pkl')
+    # Sklearn version mismatch fix
+    if not hasattr(model, 'multi_class'):
+        model.multi_class = 'auto'
+    return model
+
+model = load_model()
 
 st.set_page_config(page_title="Telco Churn Predictor", page_icon="📡", layout="wide")
 
@@ -44,9 +55,6 @@ st.divider()
 
 if st.button("🚀 Predict Churn Risk", use_container_width=True):
     # Encoding rules (assuming standard Label Encoding used during training)
-    # Mapping exact strings to integers
-    encode = lambda x, mapping: mapping.get(x, 0)
-    
     yes_no_map = {"No": 0, "Yes": 1}
     internet_map = {"DSL": 0, "Fiber optic": 1, "No": 2}
     service_map = {"No": 0, "No internet service": 1, "Yes": 2}
@@ -76,27 +84,20 @@ if st.button("🚀 Predict Churn Risk", use_container_width=True):
         total_charges
     ]
 
-    # Making POST request to FastAPI backend
-    API_URL = "http://127.0.0.1:8000/predict"
-    payload = {"features": features}
-    
     try:
-        response = requests.post(API_URL, json=payload)
+        # Making Prediction directly using loaded model (No API needed)
+        prediction = model.predict([features])[0]
+        probability = model.predict_proba([features])[0][1] * 100
         
-        if response.status_code == 200:
-            result = response.json()
-            prediction = result.get("churn_prediction")
-            probability = result.get("churn_probability", 0) * 100
-            
-            st.markdown("### 📊 Prediction Result")
-            if prediction == 1:
-                st.error(f"🚨 **High Risk!** This customer is likely to CHURN (Leave the company).")
-                st.metric(label="Churn Probability", value=f"{probability:.1f}%")
-            else:
-                st.success(f"✅ **Safe!** This customer will STAY with the company.")
-                st.metric(label="Churn Probability", value=f"{probability:.1f}%")
-                st.balloons()
+        st.markdown("### 📊 Prediction Result")
+        if prediction == 1:
+            st.error(f"🚨 **High Risk!** This customer is likely to CHURN (Leave the company).")
+            st.metric(label="Churn Probability", value=f"{probability:.1f}%")
         else:
-            st.error(f"Error from API: {response.status_code} - {response.text}")
+            st.success(f"✅ **Safe!** This customer will STAY with the company.")
+            st.metric(label="Churn Probability", value=f"{probability:.1f}%")
+            st.balloons()
+            
     except Exception as e:
-        st.error(f"Could not connect to API. Is your FastAPI server running? Error: {e}")
+        st.error(f"Prediction Error: {e}")
+        st.write(traceback.format_exc())
